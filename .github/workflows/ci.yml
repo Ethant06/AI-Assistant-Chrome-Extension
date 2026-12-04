@@ -1,0 +1,213 @@
+name: CI
+
+# Runs on every pull request and on every push to main.
+#   backend   - ruff lint + pytest (unit and API tests) against pgvector Postgres
+#   frontend  - ESLint, TypeScript type-check, production Next.js build
+#   extension - Manifest V3 validation, packaged as a downloadable zip
+#   docker    - builds the API image, boots it against a fresh database and
+#               checks /health; on main it is published to GitHub Container Registry
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (lint + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pagepilot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/pagepilot_test
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check . --output-format=github
+
+      - name: Test (pytest)
+        run: >-
+          pytest
+          --cov=app
+          --cov-report=term-missing:skip-covered
+          --cov-report=xml
+          --junitxml=pytest-report.xml
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import pathlib, xml.etree.ElementTree as ET
+          path = pathlib.Path("coverage.xml")
+          if path.exists():
+              rate = float(ET.parse(path).getroot().get("line-rate", 0)) * 100
+              print(f"### Backend coverage: {rate:.1f}%")
+          EOF
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: |
+            backend/coverage.xml
+            backend/pytest-report.xml
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (lint + types + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Type-check (tsc)
+        run: npx tsc --noEmit
+
+      - name: Build (next build)
+        run: npm run build
+
+  extension:
+    name: Chrome extension (validate + package)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate manifest and scripts
+        run: node .github/scripts/check-extension.mjs
+
+      - name: Package
+        run: |
+          version=$(node -p "require('./extension/manifest.json').version")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          (cd extension && zip -r -X "../pagepilot-extension-$version.zip" . -x '.*')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pagepilot-extension-${{ env.VERSION }}
+          path: pagepilot-extension-${{ env.VERSION }}.zip
+
+  docker:
+    name: Docker (build + smoke test + publish)
+    needs: backend
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pagepilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Image name
+        # GHCR image names must be lowercase.
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pagepilot-api" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          load: true
+          tags: pagepilot-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test (migrations + /health)
+        run: |
+          docker run -d --name api --network host \
+            -e DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/pagepilot \
+            -e AUTH_SECRET_KEY=smoke-test-secret-key-0123456789abcdef \
+            -e AUTH_ALGORITHM=HS256 \
+            -e OPENAI_API_KEY=sk-smoke-test \
+            pagepilot-api:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "::error::API did not become healthy"
+          docker logs api
+          exit 1
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha

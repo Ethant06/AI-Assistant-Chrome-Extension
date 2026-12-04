@@ -1,5 +1,7 @@
 # PagePilot
 
+[![CI](https://github.com/Ethant06/AI-Assistant-Chrome-Extension/actions/workflows/ci.yml/badge.svg)](https://github.com/Ethant06/AI-Assistant-Chrome-Extension/actions/workflows/ci.yml)
+
 PagePilot is a personal AI knowledge assistant for the web. Save useful
 articles and notes to a private library, then ask questions that are answered
 from your saved content. A Chrome extension can also summarize or answer
@@ -222,6 +224,34 @@ be changed before distributing a production build.
   current browser page; direct PDF/file upload is not implemented.
 - Automated test coverage and formal RAG accuracy evaluation are not yet
   included.
+
+## Tests and CI
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres pgvector/pgvector:pg16
+ruff check .
+pytest --cov=app
+```
+
+The API tests run the real Alembic migrations against pgvector and replace
+OpenAI with a deterministic fake, so they need no API key. Without a database,
+only the unit tests run.
+
+GitHub Actions runs on every pull request and push to `main`:
+
+- **Backend:** ruff, then pytest with coverage against a pgvector service
+  container.
+- **Frontend:** ESLint, `tsc --noEmit`, and `next build`.
+- **Extension:** Manifest V3 validation, packaged as a downloadable zip.
+- **Docker:** builds the API image, boots it against an empty database to
+  check migrations and `/health`, and publishes it to GitHub Container
+  Registry from `main`.
+
+Pushing a `v*.*.*` tag that matches `extension/manifest.json` runs the
+release workflow, which publishes a GitHub Release with the extension zip and
+a versioned API image.
 
 ## Developer documentation
 

@@ -420,8 +420,8 @@ the provided `.env.example` files.
 
 ### Engineering
 
-- Automated unit, integration, and end-to-end tests are not present.
-- No CI pipeline is documented.
+- Backend unit and API tests run in CI (see README, "Tests and CI");
+  frontend and extension end-to-end tests are not present yet.
 - The most recent Alembic revision is a no-op and should be reviewed before
   future schema work.
 - Configuration does not currently fail fast when required secrets are
@@ -443,7 +443,7 @@ the provided `.env.example` files.
 - [ ] Configure the extension with the deployed API and production
   `host_permissions`.
 - [ ] Add startup validation for required environment variables.
-- [ ] Add smoke tests for `/health`, authentication, and migrations.
+- [x] Add smoke tests for `/health`, authentication, and migrations.
 
 ### P1 — quality and reliability
 
@@ -503,6 +503,10 @@ These statements are supported by the implementation:
   and Chrome-isolated Bearer-token storage.
 - Containerized FastAPI and pgvector PostgreSQL and configured Alembic
   migrations for local and Railway deployments.
+- Built a GitHub Actions CI/CD pipeline: lint, type-check and build gates
+  for the web app, extension validation, and 63 backend tests (93% line
+  coverage) run against a pgvector Postgres service container, with
+  tagged releases publishing the extension and a versioned Docker image.
 
 Do not claim accuracy, latency, cost, adoption, or hallucination-reduction
 percentages until they have been measured with a reproducible evaluation.
