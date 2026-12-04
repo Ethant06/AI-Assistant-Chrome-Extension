@@ -1,0 +1,20 @@
+# Lint config for the backend. CI runs `ruff check .` from this folder.
+target-version = "py313"
+extend-exclude = ["alembic/versions"]
+
+[lint]
+# pyflakes (F), pycodestyle errors (E4/E7/E9) and bugbear (B):
+# catch real bugs (unused/undefined names, shadowing, mutable defaults)
+# without forcing a reformat of the existing 2-space style.
+select = ["E4", "E7", "E9", "F", "B"]
+# B008: FastAPI's `Depends(...)` in argument defaults is the framework's idiom.
+ignore = ["B008"]
+# B905: zip() without strict= — the zips here pair equal-length lists by design.
+extend-ignore = ["B905"]
+
+[lint.per-file-ignores]
+# Alembic env must extend sys.path before importing the app, and imports the
+# models module only for its side effect of registering tables on Base.
+"alembic/env.py" = ["E402", "F401"]
+# Test modules set env vars before importing the app.
+"tests/**" = ["E402"]

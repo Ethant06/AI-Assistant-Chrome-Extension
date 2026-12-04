@@ -17,11 +17,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
-from app.models.tables import Conversation, Message, User, MessageSource, DocumentChunk, Document
+from app.models.tables import Conversation, Message, User, MessageSource, DocumentChunk
 from app.schemas.chat import (
   ChatRequest,
   ConversationListResponse,
-  ConversationSummary,
   ConversationResponse,
   InstantChatRequest,
   MessageResponse,

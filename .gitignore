@@ -25,3 +25,10 @@ service-account*.json
 # Frontend build
 frontend/node_modules
 frontend/.next
+
+# Test and lint artifacts
+.coverage
+coverage.xml
+pytest-report.xml
+.pytest_cache/
+.ruff_cache/
