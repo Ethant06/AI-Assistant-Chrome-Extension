@@ -1,11 +1,9 @@
 from openai import OpenAI
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.models.tables import Document, DocumentChunk, Conversation, Message, MessageSource
 import math
 
 import logging
-import os
 from app.config import OPENAI_API_KEY
 
 logger = logging.getLogger(__name__)

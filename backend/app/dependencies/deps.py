@@ -11,7 +11,6 @@ Cookie is checked first since it's the more secure path.
 """
 
 from fastapi import Depends, HTTPException, status, Request
-from fastapi.security import OAuth2PasswordBearer
 from app.database import get_db
 from sqlalchemy.orm import Session
 from app.models.tables import User
@@ -65,7 +64,7 @@ def get_current_user(
       algorithms=[ALGORITHM],
     )
   except PyJWTError:
-    raise credential_exception
+    raise credential_exception from None
 
   email = payload.get("sub")
   if not email:
